@@ -162,6 +162,46 @@
     b.style.top = `${r.top + (r.height - 22) / 2}px`;
     b.style.left = `${r.right - 22 - Math.min(8, r.width * 0.05)}px`;
   }
+  // ---------- Two-step code fields ----------
+  // Codes sent by email or text message can't come from Vault, so a code field only gets the
+  // Sompio button when Vault has a two-step code saved for this website. Code boxes split into
+  // one box per digit get a single button, on the first box, and filling spreads the digits.
+
+  const isDigitBox = (i) => i.maxLength > 0 && i.maxLength <= 2;
+  function codeGroup(i) {
+    if (!isDigitBox(i)) return [i];
+    const scope = i.form ?? i.parentElement?.parentElement?.parentElement ?? document;
+    const boxes = [...scope.querySelectorAll("input")].filter((x) => x.type !== "password" && x.type !== "hidden" && isDigitBox(x) && visible(x));
+    return boxes.length >= 4 && boxes.includes(i) ? boxes : [i];
+  }
+  let codesHere = null;
+  let codesAsked = 0;
+  function vaultHasCodeHere() {
+    // Asked once per page; asked again after a while in case Sompio was locked or closed
+    if (!codesHere || Date.now() - codesAsked > 20000) {
+      codesAsked = Date.now();
+      codesHere = ask({ type: "logins" })
+        .then((r) => !!(r?.ok && Array.isArray(r.r) && r.r.some((l) => l.totp)))
+        .catch(() => false);
+    }
+    return codesHere;
+  }
+  function decorateCode(i) {
+    const group = codeGroup(i);
+    if (group[0] !== i) return;
+    if (buttons.has(i)) return;
+    vaultHasCodeHere().then((yes) => {
+      if (yes && i.isConnected && visible(i)) decorate(i, "otp");
+    });
+  }
+  function fillCode(input, code) {
+    const group = codeGroup(input);
+    if (group.length > 1 && code.length === group.length) {
+      group.forEach((box, k) => setValue(box, code[k]));
+      group[group.length - 1].focus();
+    } else setValue(input, code);
+  }
+
   let prefs = { icons: true };
   ext.storage.local.get("prefs").then((p) => (prefs = { icons: true, ...(p.prefs ?? {}) }));
 
@@ -173,7 +213,7 @@
         decorate(i, isNew(i) ? "new" : "login");
         const u = usernameFor(i);
         if (u) decorate(u, "login");
-      } else if (isOtp(i)) decorate(i, "otp");
+      } else if (isOtp(i)) decorateCode(i);
     }
     if (![...document.querySelectorAll("input[type=password]")].some(visible)) {
       const u = findUsernameField();
@@ -295,7 +335,7 @@
       item.addEventListener("click", async () => {
         if (kind === "otp") {
           const r = await ask({ type: "totp", id: l.id });
-          if (r?.ok && r.r) setValue(input, r.r.code);
+          if (r?.ok && r.r) fillCode(input, r.r.code);
         } else {
           const r = await ask({ type: "fill", id: l.id });
           if (r?.ok) fill(r.r, input);

@@ -135,9 +135,18 @@ def firefox(zip_path, notes):
 
 def check():
     status = cws_status(cws_token())
-    print("Chrome Web Store status fields:", ", ".join(sorted(status)))
-    live = [v.get("version") for v in status.get("publishedItemRevisionStatus", {}).get("distributionChannels", [])]
-    print("Chrome Web Store: keys work. Live version:", ", ".join(v for v in live if v) or "(not shown)")
+    def versions(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("crxVersion", "version") and isinstance(v, str):
+                    yield v
+                else:
+                    yield from versions(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from versions(v)
+    live = sorted(set(versions(status.get("publishedItemRevisionStatus", {}))))
+    print("Chrome Web Store: keys work. Live version:", ", ".join(live) or "(not shown)")
     versions = amo_versions()
     print("Firefox Add-ons: keys work. Versions on file:", ", ".join(versions) or "(none)")
 
